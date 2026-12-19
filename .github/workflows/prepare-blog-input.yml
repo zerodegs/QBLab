@@ -1,0 +1,65 @@
+name: Prepare Daily Blog Input (Drive Bridge)
+
+on:
+  schedule:
+    # 매일 09:08 KST (00:08 UTC): qbter verify-status(09:05 KST) 이후 실행
+    - cron: '8 0 * * *'
+  workflow_dispatch:
+    inputs:
+      target_date:
+        description: 'Target KST date (YYYY-MM-DD, empty = today KST)'
+        required: false
+        type: string
+      manual_status_json:
+        description: 'Optional sanitized four-bot-blog-status JSON for dry-run test before main promotion'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: prepare-blog-input
+  cancel-in-progress: true
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout QBLab
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Authenticate to Google Cloud (WIF)
+        id: gcp_auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GDRIVE_WIF_PROVIDER }}
+          service_account: ${{ secrets.GDRIVE_SA_EMAIL }}
+          token_format: 'access_token'
+          access_token_scopes: 'https://www.googleapis.com/auth/drive'
+
+      - name: Build & Upload Daily Context to Google Drive inputs/
+        env:
+          GDRIVE_ACCESS_TOKEN: ${{ steps.gcp_auth.outputs.access_token }}
+          GDRIVE_INPUTS_FOLDER_ID: ${{ secrets.GDRIVE_INPUTS_FOLDER_ID }}
+          QBTER_READ_TOKEN: ${{ secrets.QBTER_READ_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          INPUT_DATE: ${{ inputs.target_date }}
+          MANUAL_STATUS_JSON: ${{ inputs.manual_status_json }}
+        run: |
+          set -euo pipefail
+          ARGS=(--upload-drive)
+          if [ -n "$INPUT_DATE" ]; then
+            ARGS+=(--date "$INPUT_DATE")
+          fi
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && [ -n "$MANUAL_STATUS_JSON" ]; then
+            ARGS+=(--status-json-raw "$MANUAL_STATUS_JSON")
+          fi
+          python3 scripts/prepare_blog_input.py "${ARGS[@]}"

@@ -1,0 +1,167 @@
+name: Publish Gemini Daily Draft (Drive Bridge)
+
+on:
+  schedule:
+    # 매일 09:23 KST (00:23 UTC): 제미나이 09:15 KST 예약 초안 저장 후 실행
+    - cron: '23 0 * * *'
+  workflow_dispatch:
+    inputs:
+      target_date:
+        description: 'Target KST date (YYYY-MM-DD, empty = today KST)'
+        required: false
+        type: string
+      publish_mode:
+        description: 'pr (create branch/PR) or main (push main & deploy)'
+        required: false
+        default: 'pr'
+        type: choice
+        options:
+          - pr
+          - main
+      poll_attempts:
+        description: 'Drive polling attempts when waiting for Gemini draft'
+        required: false
+        default: '1'
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+  id-token: write
+
+concurrency:
+  group: publish-gemini-draft
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      HUGO_VERSION: 0.158.0
+    steps:
+      - name: Checkout QBLab
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python & Fonts & Hugo
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-cjk >/dev/null
+          wget -q -O "${{ runner.temp }}/hugo.deb" \
+            "https://github.com/gohugoio/hugo/releases/download/v${HUGO_VERSION}/hugo_extended_${HUGO_VERSION}_linux-amd64.deb"
+          sudo dpkg -i "${{ runner.temp }}/hugo.deb"
+          python3 -m pip install -q cairosvg
+
+      - name: Authenticate to Google Cloud (WIF)
+        id: gcp_auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GDRIVE_WIF_PROVIDER }}
+          service_account: ${{ secrets.GDRIVE_SA_EMAIL }}
+          token_format: 'access_token'
+          access_token_scopes: 'https://www.googleapis.com/auth/drive'
+
+      - name: Fetch Draft from Drive, Generate Dashboard, Validate, and Build Hugo
+        id: build_post
+        env:
+          GDRIVE_ACCESS_TOKEN: ${{ steps.gcp_auth.outputs.access_token }}
+          GDRIVE_INPUTS_FOLDER_ID: ${{ secrets.GDRIVE_INPUTS_FOLDER_ID }}
+          GDRIVE_DRAFTS_FOLDER_ID: ${{ secrets.GDRIVE_DRAFTS_FOLDER_ID }}
+          INPUT_DATE: ${{ inputs.target_date }}
+          POLL_ATTEMPTS: ${{ inputs.poll_attempts }}
+        run: |
+          set -euo pipefail
+          ATTEMPTS="${POLL_ATTEMPTS:-1}"
+          if [ "${GITHUB_EVENT_NAME}" = "schedule" ]; then
+            ATTEMPTS="8"
+          fi
+          ARGS=(--poll-attempts "$ATTEMPTS" --poll-interval 30 --meta-output /tmp/post_meta.json)
+          if [ -n "$INPUT_DATE" ]; then
+            ARGS+=(--date "$INPUT_DATE")
+          fi
+          python3 scripts/publish_gemini_draft.py "${ARGS[@]}"
+          hugo --gc --minify --baseURL "https://qblab.kr/"
+
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          m = json.load(open("/tmp/post_meta.json", encoding="utf-8"))
+          for k in ("date", "yymmdd", "slug", "title", "post_path", "svg_path", "png_path", "url"):
+              print(f"{k}={m[k]}")
+          PY
+
+      - name: Publish PR or Main Commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH_MODE: ${{ inputs.publish_mode || 'pr' }}
+          POST_YYMMDD: ${{ steps.build_post.outputs.yymmdd }}
+          POST_SLUG: ${{ steps.build_post.outputs.slug }}
+          POST_TITLE: ${{ steps.build_post.outputs.title }}
+          POST_PATH: ${{ steps.build_post.outputs.post_path }}
+          SVG_PATH: ${{ steps.build_post.outputs.svg_path }}
+          PNG_PATH: ${{ steps.build_post.outputs.png_path }}
+          POST_URL: ${{ steps.build_post.outputs.url }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$POST_PATH" "$SVG_PATH" "$PNG_PATH"
+
+          if [ "$PUBLISH_MODE" = "main" ]; then
+            if git diff --cached --quiet; then
+              echo "No changes to commit on main"
+            else
+              git commit -m "post: ${POST_TITLE}"
+              git push origin HEAD:main
+              gh workflow run deploy.yml --ref main
+              python3 - <<'PY'
+          import os
+          from scripts.blog_validators import verify_public_post_url
+          ok, msg = verify_public_post_url("https://qblab.kr", os.environ["POST_SLUG"], os.environ["POST_TITLE"])
+          print(msg)
+          if not ok:
+              raise SystemExit(1)
+          PY
+            fi
+          else
+            BR="bot/daily-blog-${POST_YYMMDD}"
+            git checkout -B "$BR"
+            if git diff --cached --quiet; then
+              echo "No changes to commit on $BR"
+            else
+              git commit -m "post(draft): ${POST_TITLE}"
+              git push --force origin "$BR"
+              gh pr create --base main --head "$BR" \
+                --title "post(test): ${POST_TITLE}" \
+                --body "Gemini + Google Drive Bridge 자동 검증 PR (`${POST_PATH}`)" \
+                || echo "::notice::Branch pushed ($BR); PR may already exist or PR creation permission is disabled."
+            fi
+          fi
+
+      - name: Notify Telegram (if configured)
+        if: always() && secrets.TELEGRAM_BOT_TOKEN != '' && secrets.TELEGRAM_CHAT_ID != ''
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          JOB_STATUS: ${{ job.status }}
+          POST_TITLE: ${{ steps.build_post.outputs.title }}
+          POST_URL: ${{ steps.build_post.outputs.url }}
+          PUBLISH_MODE: ${{ inputs.publish_mode || 'pr' }}
+        run: |
+          python3 - <<'PY'
+          import os, urllib.parse, urllib.request
+          token = os.environ["TELEGRAM_BOT_TOKEN"]
+          chat_id = os.environ["TELEGRAM_CHAT_ID"]
+          status = os.environ["JOB_STATUS"]
+          mode = os.environ["PUBLISH_MODE"]
+          title = os.environ.get("POST_TITLE", "")
+          url = os.environ.get("POST_URL", "")
+          if status == "success":
+              text = f"📝 <b>QBLab 블로그 ({mode}) 완료</b>\n\n제목: {title}\nURL: {url}"
+          else:
+              text = "❌ <b>QBLab 블로그 브릿지 실패</b>\n\nGitHub Actions 로그를 확인하세요."
+          data = urllib.parse.urlencode({"chat_id": chat_id, "parse_mode": "HTML", "text": text}).encode()
+          urllib.request.urlopen(f"https://api.telegram.org/bot{token}/sendMessage", data=data, timeout=15)
+          PY
