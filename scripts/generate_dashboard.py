@@ -83,7 +83,7 @@ def generate_dashboard(btc_price, btc_change, position, fear_greed, output_path)
   <defs>
     <style>
       @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css');
-      text {{ font-family: 'Pretendard', sans-serif; }}
+      text {{ font-family: 'Pretendard', 'Noto Sans CJK KR', 'Noto Sans KR', sans-serif; }}
     </style>
   </defs>
 
