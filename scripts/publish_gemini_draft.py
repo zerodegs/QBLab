@@ -119,12 +119,19 @@ def main(argv: list[str] | None = None) -> int:
         if not args.inputs_folder_id:
             raise RuntimeError("--inputs-folder-id or --context-file is required")
         client = client or DriveClient(resolve_access_token())
-        ctx_files = client.list_files(args.inputs_folder_id, exact_name=f"{yymmdd}-context.json")
+        ctx_files = client.list_files(args.inputs_folder_id, exact_name="context-latest.json")
         if not ctx_files:
-            raise RuntimeError(f"context file not found in Drive inputs/: {yymmdd}-context.json")
+            ctx_files = client.list_files(args.inputs_folder_id, exact_name=f"{yymmdd}-context.json")
+        if not ctx_files:
+            raise RuntimeError(f"context file not found in Drive inputs/: context-latest.json / {yymmdd}-context.json")
         context = json.loads(
             client.download_text(str(ctx_files[0]["id"]), str(ctx_files[0].get("mimeType") or ""))
         )
+        ctx_date = str((context.get("date_anchor") or {}).get("date") or "")
+        if ctx_date != target_date.isoformat():
+            raise RuntimeError(
+                f"stale Drive context date: {ctx_date or 'empty'} != {target_date.isoformat()}"
+            )
 
     if args.draft_file is not None:
         draft_name = args.draft_file.name

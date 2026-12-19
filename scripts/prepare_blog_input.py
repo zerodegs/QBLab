@@ -277,11 +277,11 @@ def main(argv: list[str] | None = None) -> int:
         client = DriveClient(resolve_access_token())
         uploaded = client.upsert_text_file(
             args.inputs_folder_id,
-            f"{yymmdd}-context.json",
+            "context-latest.json",
             rendered,
             content_type="application/json",
         )
-        print(f"Uploaded to Drive inputs/: {yymmdd}-context.json (id={uploaded.get('id')})")
+        print(f"Uploaded to Drive inputs/: context-latest.json (id={uploaded.get('id')})")
     return 0
 
 
