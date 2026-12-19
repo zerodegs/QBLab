@@ -135,7 +135,7 @@ jobs:
               git push --force origin "$BR"
               gh pr create --base main --head "$BR" \
                 --title "post(test): ${POST_TITLE}" \
-                --body "Gemini + Google Drive Bridge 자동 검증 PR (`${POST_PATH}`)" \
+                --body "Gemini + Google Drive Bridge 자동 검증 PR (${POST_PATH})" \
                 || echo "::notice::Branch pushed ($BR); PR may already exist or PR creation permission is disabled."
             fi
           fi
