@@ -30,17 +30,38 @@ KST = ZoneInfo("Asia/Seoul")
 
 
 def clean_markdown_draft(raw: str) -> str:
-    text = raw.lstrip("\ufeff").strip()
+    text = raw.lstrip("\ufeff").replace("\r\n", "\n").strip()
     fence_m = re.match(r"^```(?:markdown|md)?\s*\n(.*)\n```\s*$", text, re.DOTALL)
     if fence_m:
         text = fence_m.group(1).strip()
-    # Normalize Google Docs smart quotes only inside YAML frontmatter
-    if text.startswith("---"):
-        parts = text.split("---", 2)
-        if len(parts) == 3:
-            fm = parts[1].replace("“", '"').replace("”", '"').replace("‘", "'").replace("’", "'")
-            text = f"---{fm}---{parts[2]}"
-    return text + "\n"
+
+    # Unescape Google Docs text/markdown escapes outside fenced code blocks
+    cleaned_lines: list[str] = []
+    for line in text.splitlines():
+        unescaped = re.sub(r"\\([-\[\]$~_()>\\&#*+!])", r"\1", line).rstrip()
+        bold_h1 = re.match(r"^#\s+\*\*(.+?)\*\*\s*$", unescaped)
+        bold_h2 = re.match(r"^##\s+\*\*(.+?)\*\*\s*$", unescaped)
+        bold_h3 = re.match(r"^###\s+\*\*(.+?)\*\*\s*$", unescaped)
+        if bold_h1:
+            unescaped = f"## {bold_h1.group(1).strip()}"
+        elif bold_h2:
+            unescaped = f"## {bold_h2.group(1).strip()}"
+        elif bold_h3:
+            unescaped = f"### {bold_h3.group(1).strip()}"
+        cleaned_lines.append(unescaped)
+    # Normalize Google Docs smart quotes only inside YAML frontmatter lines
+    if cleaned_lines and cleaned_lines[0].strip() == "---":
+        for idx in range(1, len(cleaned_lines)):
+            if cleaned_lines[idx].strip() == "---":
+                break
+            cleaned_lines[idx] = (
+                cleaned_lines[idx]
+                .replace("“", '"')
+                .replace("”", '"')
+                .replace("‘", "'")
+                .replace("’", "'")
+            )
+    return "\n".join(cleaned_lines) + "\n"
 
 
 def normalize_frontmatter(

@@ -84,7 +84,7 @@ class DriveClient:
 
     def download_text(self, file_id: str, mime_type: str = "") -> str:
         if mime_type == "application/vnd.google-apps.document":
-            url = f"{DRIVE_API}/files/{urllib.parse.quote(file_id)}/export?mimeType=text/plain"
+            url = f"{DRIVE_API}/files/{urllib.parse.quote(file_id)}/export?mimeType=text/markdown"
             raw = self._request(url).decode("utf-8", errors="replace")
             return raw.lstrip("\ufeff")
         url = f"{DRIVE_API}/files/{urllib.parse.quote(file_id)}?alt=media&supportsAllDrives=true"

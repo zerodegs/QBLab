@@ -67,6 +67,46 @@ class DriveBridgeTests(unittest.TestCase):
         self.assertIn('cover: "/images/posts/261219-dashboard.svg"', normalized)
         self.assertIn("draft: false", normalized)
 
+    def test_clean_and_normalize_google_doc_markdown_export(self) -> None:
+        raw = (
+            "\ufeff\\---  \n"
+            'title: "\\[26/12/19\\] 데일리 레포트 — 증시 랠리 속 BTC \\$45.7K 반등"  \n'
+            "date: 2026-12-19  \n"
+            'tags: \\["관망", "BTC"\\]  \n'
+            "draft: false  \n"
+            "\\---\n\n"
+            "\\> 포지션: **관망**\n\n"
+            "# **시장 현황**\n\n"
+            "| 지표 | 수치 | 전일 대비 |\n"
+            "| :---- | :---- | :---- |\n"
+            "| BTC 가격 | \\$45,742 | ▲ 2.0% |\n\n"
+            "# **글로벌 시장 동향**\n"
+        )
+        cleaned = pub.clean_markdown_draft(raw)
+        normalized = pub.normalize_frontmatter(
+            cleaned,
+            expected_date=date(2026, 12, 19),
+            cover_path="/images/posts/261219-dashboard.svg",
+        )
+        self.assertEqual(
+            bv.validate_position(
+                normalized,
+                expected_tag="관망",
+                expected_date=date(2026, 12, 19),
+                svg_text="<svg><text>포지션 — 없음</text></svg>",
+            ),
+            [],
+        )
+        self.assertEqual(
+            bv.validate_market_freshness(
+                normalized,
+                confirmed_close=45741.63,
+                change_pct=2.0,
+                expected_date=date(2026, 12, 19),
+            ),
+            [],
+        )
+
     def test_resolve_slug_handles_korean_and_ascii_titles(self) -> None:
         self.assertEqual(pub.resolve_slug("261219-btc-rebound.md", "261219"), "261219-btc-rebound")
         self.assertEqual(pub.resolve_slug("261219-오늘의-데일리-포스트", "261219"), "261219-btc-daily-report")
