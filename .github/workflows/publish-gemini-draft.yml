@@ -141,7 +141,7 @@ jobs:
           fi
 
       - name: Notify Telegram (if configured)
-        if: always() && secrets.TELEGRAM_BOT_TOKEN != '' && secrets.TELEGRAM_CHAT_ID != ''
+        if: always()
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -152,8 +152,11 @@ jobs:
         run: |
           python3 - <<'PY'
           import os, urllib.parse, urllib.request
-          token = os.environ["TELEGRAM_BOT_TOKEN"]
-          chat_id = os.environ["TELEGRAM_CHAT_ID"]
+          token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+          chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+          if not token or not chat_id:
+              print("Telegram secrets not configured; skipping notification.")
+              raise SystemExit(0)
           status = os.environ["JOB_STATUS"]
           mode = os.environ["PUBLISH_MODE"]
           title = os.environ.get("POST_TITLE", "")
