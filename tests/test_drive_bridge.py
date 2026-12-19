@@ -169,6 +169,9 @@ class DriveBridgeTests(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
+            (hugo_dir / "content" / "posts").mkdir(parents=True)
+            stale_same_day = hugo_dir / "content" / "posts" / "261219-old-slug.md"
+            stale_same_day.write_text("old", encoding="utf-8")
             draft_path = tmp / "261219-gemini-test-report"
             draft_path.write_text(SAMPLE_POST, encoding="utf-8")
             meta_path = tmp / "meta.json"
@@ -197,6 +200,7 @@ class DriveBridgeTests(unittest.TestCase):
                 self.assertEqual(rc, 0)
                 meta = json.loads(meta_path.read_text(encoding="utf-8"))
                 self.assertEqual(meta["slug"], "261219-gemini-test-report")
+                self.assertFalse(stale_same_day.exists())
 
 
 if __name__ == "__main__":

@@ -184,8 +184,13 @@ def main(argv: list[str] | None = None) -> int:
         cover_path=cover_rel,
     )
     slug = resolve_slug(draft_name, yymmdd)
-    post_path = args.hugo_dir / "content" / "posts" / f"{slug}.md"
-    post_path.parent.mkdir(parents=True, exist_ok=True)
+    posts_dir = args.hugo_dir / "content" / "posts"
+    posts_dir.mkdir(parents=True, exist_ok=True)
+    post_path = posts_dir / f"{slug}.md"
+    for existing_post in sorted(posts_dir.glob(f"{yymmdd}-*.md")):
+        if existing_post != post_path:
+            existing_post.unlink()
+            print(f"Removed existing post for {yymmdd}: {existing_post}")
     post_path.write_text(post_text, encoding="utf-8")
     print(f"Wrote post: {post_path}")
 
