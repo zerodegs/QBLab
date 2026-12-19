@@ -13,7 +13,7 @@ on:
       publish_mode:
         description: 'pr (create branch/PR) or main (push main & deploy)'
         required: false
-        default: 'pr'
+        default: 'main'
         type: choice
         options:
           - pr
@@ -101,7 +101,7 @@ jobs:
       - name: Publish PR or Main Commit
         env:
           GH_TOKEN: ${{ github.token }}
-          PUBLISH_MODE: ${{ inputs.publish_mode || 'pr' }}
+          PUBLISH_MODE: ${{ inputs.publish_mode || 'main' }}
           POST_YYMMDD: ${{ steps.build_post.outputs.yymmdd }}
           POST_SLUG: ${{ steps.build_post.outputs.slug }}
           POST_TITLE: ${{ steps.build_post.outputs.title }}
@@ -154,7 +154,7 @@ jobs:
           JOB_STATUS: ${{ job.status }}
           POST_TITLE: ${{ steps.build_post.outputs.title }}
           POST_URL: ${{ steps.build_post.outputs.url }}
-          PUBLISH_MODE: ${{ inputs.publish_mode || 'pr' }}
+          PUBLISH_MODE: ${{ inputs.publish_mode || 'main' }}
         run: |
           python3 - <<'PY'
           import os, urllib.parse, urllib.request
